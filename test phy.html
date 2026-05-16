@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bernoulli's Equation Interactive</title>
+    
+    <!-- React & ReactDOM (Production) -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for in-browser JSX transpilation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        body { margin: 0; padding: 0; background-color: #f8fafc; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // Math Utilities & Constants
+        const TOTAL_E = 150; 
+        const X_START = 100;
+        const X_END = 700;
+        const Y_DATUM = 260;
+
+        // Interpolation for smooth pipe curves
+        const easeInOutCosine = (x) => -(Math.cos(Math.PI * x) - 1) / 2;
+
+        function BernoulliInteractive() {
+          // --- STATE ---
+          const [v1, setV1] = useState(1.5);
+          const [d2, setD2] = useState(35);
+          const [h2, setH2] = useState(30);
+
+          // Fixed properties for Point 1
+          const d1 = 60; 
+          const h1 = 30; 
+
+          // --- PHYSICS CALCULATIONS ---
+          const a1 = d1 * d1;
+          const a2 = d2 * d2;
+          const v2 = v1 * (a1 / a2); 
+
+          // Point 1 Energies
+          const dyn1 = v1 * v1 * 6; 
+          const hyd1 = h1 * 0.8;
+          const stat1 = Math.max(0, TOTAL_E - dyn1 - hyd1);
+
+          // Point 2 Energies
+          const dyn2 = v2 * v2 * 6;
+          const hyd2 = h2 * 0.8;
+          const stat2 = Math.max(0, TOTAL_E - dyn2 - hyd2);
+
+          // --- ANIMATION / CANVAS REFS ---
+          const svgRef = useRef(null);
+          const particlesRef = useRef([]);
+
+          // Initialize Particles
+          useEffect(() => {
+            const numParticles = 80;
+            particlesRef.current = Array.from({ length: numParticles }).map(() => ({
+              x: Math.random() * 800,
+              yOffset: (Math.random() - 0.5) * 0.8, 
+              speedBase: 1 + Math.random() * 0.5,
+              element: null
+            }));
+          }, []);
+
+          // Animation Loop
+          useEffect(() => {
+            let animationFrameId;
+
+            const render = () => {
+              particlesRef.current.forEach((p) => {
+                if (!p.element) return;
+
+                let currentYCenter, currentD;
+                
+                if (p.x < 250) {
+                  currentYCenter = Y_DATUM - h1 * 1.5;
+                  currentD = d1;
+                } else if (p.x > 550) {
+                  currentYCenter = Y_DATUM - h2 * 1.5;
+                  currentD = d2;
+                } else {
+                  const t = (p.x - 250) / 300;
+                  const ease = easeInOutCosine(t);
+                  currentYCenter = (Y_DATUM - h1 * 1.5) + ((Y_DATUM - h2 * 1.5) - (Y_DATUM - h1 * 1.5)) * ease;
+                  currentD = d1 + (d2 - d1) * ease;
+                }
+
+                const currentA = currentD * currentD;
+                const localV = v1 * (a1 / currentA);
+
+                p.x += localV * p.speedBase * 2;
+                if (p.x > 800) {
+                  p.x = 0; 
+                  p.yOffset = (Math.random() - 0.5) * 0.8;
+                }
+
+                const y = currentYCenter + (p.yOffset * currentD);
+
+                p.element.setAttribute('cx', p.x);
+                p.element.setAttribute('cy', y);
+              });
+
+              animationFrameId = requestAnimationFrame(render);
+            };
+
+            render();
+            return () => cancelAnimationFrame(animationFrameId);
+          }, [v1, d2, h2, a1]);
+
+          // --- SVG PATH GENERATION ---
+          const y1 = Y_DATUM - h1 * 1.5;
+          const y2 = Y_DATUM - h2 * 1.5;
+          
+          const pathTop = `M 0,${y1 - d1/2} L 250,${y1 - d1/2} C 400,${y1 - d1/2} 400,${y2 - d2/2} 550,${y2 - d2/2} L 800,${y2 - d2/2}`;
+          const pathBot = `M 0,${y1 + d1/2} L 250,${y1 + d1/2} C 400,${y1 + d1/2} 400,${y2 + d2/2} 550,${y2 + d2/2} L 800,${y2 + d2/2}`;
+          const pipePath = `${pathTop} L 800,${y2 + d2/2} ${pathBot.replace('M', 'L').split('L').reverse().join(' L ')} Z`;
+
+          const Gauge = ({ stat, label }) => {
+            const angle = -120 + (stat / TOTAL_E) * 240;
+            return (
+              <div className="relative w-24 h-24 bg-white rounded-full border-4 border-slate-300 shadow-inner flex items-center justify-center overflow-hidden">
+                <svg viewBox="0 0 100 100" className="absolute inset-0">
+                  <path d="M 20 80 A 40 40 0 1 1 80 80" fill="none" stroke="#e2e8f0" strokeWidth="8" strokeLinecap="round" />
+                  <path d="M 20 80 A 40 40 0 0 1 80 20" fill="none" stroke="#86efac" strokeWidth="8" strokeLinecap="round" />
+                </svg>
+                <div 
+                  className="absolute w-1 h-12 origin-bottom transition-transform duration-300 ease-out"
+                  style={{ transform: `rotate(${angle}deg)`, bottom: '50%', backgroundColor: '#334155' }}
+                >
+                  <div className="w-3 h-3 bg-slate-700 rounded-full absolute -bottom-1 -left-1"></div>
+                </div>
+                <div className="absolute bottom-2 font-bold text-slate-700 text-sm">{label}</div>
+              </div>
+            );
+          };
+
+          const BarChart = ({ stat, dyn, hyd }) => (
+            <div className="flex flex-col gap-1 w-32">
+              <div className="w-full h-4 bg-slate-200 rounded-full overflow-hidden">
+                <div className="h-full bg-green-400 transition-all duration-300" style={{ width: `${(stat/TOTAL_E)*100}%` }}></div>
+              </div>
+              <div className="w-full h-4 bg-slate-200 rounded-full overflow-hidden">
+                <div className="h-full bg-sky-400 transition-all duration-300" style={{ width: `${(dyn/TOTAL_E)*100}%` }}></div>
+              </div>
+              <div className="w-full h-4 bg-slate-200 rounded-full overflow-hidden">
+                <div className="h-full bg-yellow-400 transition-all duration-300" style={{ width: `${(hyd/TOTAL_E)*100}%` }}></div>
+              </div>
+            </div>
+          );
+
+          return (
+            <div className="min-h-screen bg-slate-50 text-slate-800 font-sans p-6 flex flex-col items-center">
+              
+              <div className="text-center mb-6">
+                <h1 className="text-3xl font-bold mb-2">Bernoulli's Equation</h1>
+                <div className="text-xl font-serif italic text-slate-700">
+                  P + <span className="inline-block align-middle text-sm">1/2</span>&rho;v² + &rho;gh = constant
+                </div>
+                <div className="text-lg font-serif italic text-slate-600 mt-1">
+                  P₁ + <span className="inline-block align-middle text-xs">1/2</span>&rho;v₁² + &rho;gh₁ = P₂ + <span className="inline-block align-middle text-xs">1/2</span>&rho;v₂² + &rho;gh₂
+                </div>
+              </div>
+
+              <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-xl p-6 border border-slate-100">
+                <div className="absolute top-4 left-32 font-bold text-slate-600">Point 1</div>
+                <div className="absolute top-4 right-32 font-bold text-slate-600">Point 2</div>
+                <div className="absolute top-6 left-1/2 -translate-x-1/2 text-slate-400 text-sm font-semibold tracking-widest uppercase">Streamline</div>
+
+                <div className="relative w-full h-[320px] overflow-hidden" style={{ background: 'linear-gradient(to bottom, #ffffff, #f8fafc)' }}>
+                  <svg ref={svgRef} viewBox="0 0 800 320" className="w-full h-full drop-shadow-md">
+                    <line x1="0" y1={Y_DATUM} x2="800" y2={Y_DATUM} stroke="#cbd5e1" strokeWidth="2" strokeDasharray="6 6" />
+                    
+                    <line x1="60" y1={Y_DATUM} x2="60" y2={y1 + d1/2 + 5} stroke="#64748b" strokeWidth="2" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
+                    <text x="40" y={Y_DATUM - h1} className="text-sm fill-slate-600 font-serif italic">h₁</text>
+
+                    <line x1="740" y1={Y_DATUM} x2="740" y2={y2 + d2/2 + 5} stroke="#64748b" strokeWidth="2" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
+                    <text x="755" y={Y_DATUM - h2} className="text-sm fill-slate-600 font-serif italic">h₂</text>
+
+                    <path d={pipePath} fill="#e0f2fe" stroke="#94a3b8" strokeWidth="6" strokeLinejoin="round" />
+                    <path d={pipePath} fill="url(#waterGrad)" opacity="0.6" />
+
+                    <g transform={`translate(150, ${y1})`}>
+                      <line x1="0" y1="0" x2={40 + v1*10} y2="0" stroke="#0f172a" strokeWidth="4" markerEnd="url(#arrowSolid)" />
+                      <text x={20 + v1*5} y="-10" className="fill-slate-900 font-bold italic text-lg">V₁</text>
+                    </g>
+
+                    <g transform={`translate(600, ${y2})`}>
+                      <line x1="0" y1="0" x2={40 + v2*10} y2="0" stroke="#0f172a" strokeWidth="4" markerEnd="url(#arrowSolid)" />
+                      <text x={20 + v2*5} y="-10" className="fill-slate-900 font-bold italic text-lg">V₂</text>
+                    </g>
+
+                    {particlesRef.current.map((p, i) => (
+                      <circle 
+                        key={i} 
+                        r={1.5 + Math.random()} 
+                        fill="#ffffff" 
+                        opacity={0.6 + Math.random()*0.4}
+                        ref={el => p.element = el}
+                      />
+                    ))}
+
+                    <defs>
+                      <linearGradient id="waterGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#bae6fd" />
+                        <stop offset="50%" stopColor="#38bdf8" />
+                        <stop offset="100%" stopColor="#0284c7" />
+                      </linearGradient>
+                      <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+                      </marker>
+                      <marker id="arrowSolid" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <path d="M 0 0 L 10 5 L 0 10 z" fill="#0f172a" />
+                      </marker>
+                    </defs>
+                  </svg>
+                </div>
+
+                <div className="flex justify-between items-start px-20 mt-4 relative">
+                  <div className="flex flex-col items-center gap-4">
+                    <Gauge stat={stat1} label="P₁" />
+                    <BarChart stat={stat1} dyn={dyn1} hyd={hyd1} />
+                  </div>
+                  <div className="flex flex-col items-center gap-4">
+                    <Gauge stat={stat2} label="P₂" />
+                    <BarChart stat={stat2} dyn={dyn2} hyd={hyd2} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
+                <div className="bg-white p-5 rounded-xl shadow-md border border-slate-100">
+                  <h3 className="font-bold text-slate-800 mb-3 border-b pb-2">Energy Components</h3>
+                  <ul className="space-y-3">
+                    <li className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded bg-green-400 shadow-sm"></div>
+                      <span className="text-sm font-semibold">Static Pressure</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded bg-sky-400 shadow-sm"></div>
+                      <span className="text-sm font-semibold flex items-center gap-1">
+                        Dynamic Pressure <span className="text-xs italic text-slate-500">(½ρv²)</span>
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded bg-yellow-400 shadow-sm"></div>
+                      <span className="text-sm font-semibold flex items-center gap-1">
+                        Hydrostatic Pressure <span className="text-xs italic text-slate-500">(ρgh)</span>
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="bg-white p-4 rounded-xl shadow-md border border-slate-100 flex flex-col items-center justify-center text-center">
+                  <img 
+                    src="https://upload.wikimedia.org/wikipedia/commons/thumb/1/1b/Daniel_Bernoulli_1.jpg/220px-Daniel_Bernoulli_1.jpg" 
+                    alt="Daniel Bernoulli" 
+                    className="w-24 h-24 object-cover rounded-full border-4 border-amber-100 shadow-md mb-3"
+                  />
+                  <h3 className="font-bold text-slate-800">Daniel Bernoulli</h3>
+                  <p className="text-xs text-slate-500 font-serif italic">(1700-1782)</p>
+                </div>
+
+                <div className="bg-amber-50 p-5 rounded-xl shadow-md border border-amber-100 text-sm text-slate-800 leading-relaxed">
+                  <p className="mb-2">
+                    <b>Bernoulli's Principle</b> eken kiyanne steady flow ekakadi, fluid ekaka total energy eka hama thanadima eka samanai (constant). E kiyanne <span className="bg-green-200 px-1 rounded">Static</span>, <span className="bg-sky-200 px-1 rounded">Dynamic</span>, saha <span className="bg-yellow-200 px-1 rounded">Hydrostatic</span> pressure wala sum eka wenas wenne na.
+                  </p>
+                  <p>
+                    Pipe eke patu (narrow) wena thanadi fluid eke <b>velocity eka wadi wenawa</b>. Ethakota dynamic pressure eka wadi wela, balance eka thiyaganna <b>Static pressure eka adu wenawa</b>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="w-full max-w-4xl bg-slate-800 text-white p-6 rounded-xl shadow-xl mt-6">
+                <h3 className="font-bold mb-4 text-center text-sky-300">Interactive Controls (Slidars wenas karala balanna)</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
+                  <div className="flex flex-col">
+                    <label className="text-sm mb-2 flex justify-between">
+                      <span>Velocity (V₁)</span>
+                      <span className="font-mono text-sky-200">{v1.toFixed(1)} m/s</span>
+                    </label>
+                    <input 
+                      type="range" min="1" max="2.5" step="0.1" value={v1} 
+                      onChange={(e) => setV1(parseFloat(e.target.value))}
+                      className="accent-sky-500"
+                    />
+                  </div>
+
+                  <div className="flex flex-col">
+                    <label className="text-sm mb-2 flex justify-between">
+                      <span>Point 2 Width (D₂)</span>
+                      <span className="font-mono text-sky-200">{d2} mm</span>
+                    </label>
+                    <input 
+                      type="range" min="25" max="80" step="1" value={d2} 
+                      onChange={(e) => setD2(parseFloat(e.target.value))}
+                      className="accent-sky-500"
+                    />
+                  </div>
+
+                  <div className="flex flex-col">
+                    <label className="text-sm mb-2 flex justify-between">
+                      <span>Point 2 Elevation (h₂)</span>
+                      <span className="font-mono text-sky-200">{h2} mm</span>
+                    </label>
+                    <input 
+                      type="range" min="10" max="60" step="1" value={h2} 
+                      onChange={(e) => setH2(parseFloat(e.target.value))}
+                      className="accent-sky-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<BernoulliInteractive />);
+    </script>
+</body>
+</html>
